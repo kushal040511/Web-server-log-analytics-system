@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Log Analytics System for a Web Server</title>
+<meta name="description" content="A Hadoop HDFS and Apache Spark pipeline that turns 3.46 million NASA web-server log lines into reports, traffic alerts, bot detection and web-attack detection.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: light;
+    --paper: #fbfcf8;
+    --bar: #e4efe1;
+    --bar-edge: #cfe0cb;
+    --ink: #1c2a25;
+    --ink-soft: #55635d;
+    --rule: #d9dfd6;
+    --pen: #1b4f9c;
+    --flag: #b0362c;
+    --series: #257de0;
+    --sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 17px;
+    line-height: 1.6;
+  }
+  a { color: var(--pen); text-underline-offset: 3px; }
+  a:focus-visible, summary:focus-visible { outline: 2px solid var(--pen); outline-offset: 3px; border-radius: 2px; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 28px; }
+  .measure { max-width: 68ch; }
+
+  /* ---------- printout: the one loud element ---------- */
+  .printout {
+    position: relative;
+    background:
+      repeating-linear-gradient(to bottom, var(--bar) 0 54px, var(--paper) 54px 108px);
+    border-bottom: 1px solid var(--bar-edge);
+    padding: 54px 0 54px;
+  }
+  .printout::before, .printout::after {
+    content: "";
+    position: absolute; top: 0; bottom: 0; width: 26px;
+    background:
+      radial-gradient(circle at 13px 27px, #fff 0 5px, var(--bar-edge) 5px 6px, transparent 6.5px) 0 0 / 26px 54px repeat-y;
+  }
+  .printout::before { left: 6px; }
+  .printout::after { right: 6px; }
+  h1 {
+    font-size: clamp(2rem, 5.2vw, 3.5rem);
+    line-height: 1.08;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    margin: 0 0 54px;
+    max-width: 17ch;
+    min-height: 108px;
+    display: flex; align-items: flex-end;
+  }
+  .lede { font-size: 1.18rem; line-height: 1.5; margin: 0 0 54px; max-width: 60ch; min-height: 54px; }
+  .logline {
+    font-family: var(--mono);
+    font-size: clamp(0.72rem, 1.55vw, 1rem);
+    line-height: 1.4;
+    margin: 0;
+    padding: 12px 0 14px;
+    min-height: 108px;
+    white-space: nowrap;
+    overflow-x: auto;
+    display: flex;
+    align-items: center;
+    gap: 1.1ch;
+  }
+  .field { display: inline-flex; flex-direction: column; }
+  .field b { font-weight: 500; }
+  .field small {
+    font-family: var(--sans);
+    font-size: 0.82rem;
+    line-height: 1.3;
+    color: var(--pen);
+    border-top: 1.5px solid var(--pen);
+    margin-top: 5px; padding-top: 4px;
+  }
+  .field.plain small { border-color: transparent; }
+  .after-log { margin: 0; line-height: 54px; color: var(--ink-soft); font-size: 0.95rem; }
+
+  /* ---------- body ---------- */
+  section { padding: 72px 0 0; }
+  h2 { font-size: 1.6rem; line-height: 1.2; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 20px; }
+  p { margin: 0 0 16px; }
+  .soft { color: var(--ink-soft); }
+
+  .facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin: 36px 0 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+  .facts div { padding: 18px 20px 18px 0; }
+  .facts div + div { padding-left: 20px; border-left: 1px solid var(--rule); }
+  .facts dt { font-size: 0.86rem; color: var(--ink-soft); }
+  .facts dd { margin: 2px 0 0; font-size: 1.5rem; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+
+  .stages { list-style: none; counter-reset: stage; margin: 28px 0 0; padding: 0; border-top: 1px solid var(--rule); }
+  .stages li {
+    counter-increment: stage;
+    display: grid; grid-template-columns: 2.2rem 11rem 1fr; gap: 0 20px;
+    padding: 16px 0; border-bottom: 1px solid var(--rule);
+  }
+  .stages li::before { content: counter(stage); font-family: var(--mono); color: var(--ink-soft); }
+  .stages h3 { font-size: 1rem; font-weight: 600; margin: 0; }
+  .stages h3 span { display: block; font-weight: 400; color: var(--ink-soft); font-size: 0.88rem; }
+  .stages p { margin: 0; }
+
+  figure { margin: 36px 0 0; }
+  figure img { display: block; width: 100%; height: auto; border: 1px solid var(--rule); background: #fff; }
+  figcaption { font-size: 0.9rem; color: var(--ink-soft); margin-top: 10px; max-width: 68ch; }
+  .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+  .shots figure { margin: 0; }
+  .shots .wide { grid-column: 1 / -1; }
+  .shots a { display: block; }
+  .shots img { aspect-ratio: 16 / 10; object-fit: cover; object-position: top left; }
+
+  /* ---------- chart ---------- */
+  .chart { margin: 28px 0 0; }
+  .chart-title { font-weight: 600; margin: 0 0 4px; }
+  .chart-note { font-size: 0.9rem; color: var(--ink-soft); margin: 0 0 18px; }
+  .rows { display: grid; grid-template-columns: max-content 1fr; gap: 12px 16px; align-items: center; }
+  .rows .name { font-size: 0.95rem; text-align: right; }
+  .rows .name em { font-style: normal; color: var(--ink-soft); }
+  .track { position: relative; height: 20px; border-left: 1px solid var(--ink-soft); }
+  .bar {
+    position: absolute; left: 0; top: 0; bottom: 0;
+    background: var(--series);
+    border-radius: 0 4px 4px 0;
+  }
+  .track:hover .bar { filter: brightness(0.88); }
+  .val {
+    position: absolute; top: 50%; transform: translateY(-50%);
+    padding-left: 8px; font-size: 0.9rem; font-variant-numeric: tabular-nums; color: var(--ink);
+    white-space: nowrap;
+  }
+  .axis { grid-column: 2; display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--ink-soft); margin-top: -4px; padding-right: 0; width: 86%; }
+  details { margin-top: 22px; }
+  summary { cursor: pointer; color: var(--pen); width: fit-content; }
+  table { border-collapse: collapse; margin-top: 14px; font-size: 0.95rem; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 7px 0 7px 28px; border-bottom: 1px solid var(--rule); font-weight: 400; }
+  th:first-child, td:first-child { text-align: left; padding-left: 0; }
+  thead th { color: var(--ink-soft); font-size: 0.86rem; }
+
+  .team { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; margin-top: 24px; border-top: 1px solid var(--rule); }
+  .team div { padding: 18px 20px 0 0; }
+  .team div + div { padding-left: 20px; border-left: 1px solid var(--rule); }
+  .team h3 { margin: 0 0 4px; font-size: 1rem; font-weight: 600; }
+  .team p { margin: 0; font-size: 0.95rem; color: var(--ink-soft); }
+
+  .links { list-style: none; padding: 0; margin: 20px 0 0; }
+  .links li { padding: 10px 0; border-bottom: 1px solid var(--rule); }
+  .links li:first-child { border-top: 1px solid var(--rule); }
+  footer { padding: 56px 0 64px; font-size: 0.9rem; color: var(--ink-soft); }
+
+  @media (max-width: 1140px) { .printout .wrap { padding: 0 48px; } }
+  @media (max-width: 760px) {
+    body { font-size: 16px; }
+    .wrap { padding: 0 20px; }
+    .printout .wrap { padding: 0 38px; }
+    .printout::before { left: 2px; } .printout::after { right: 2px; }
+    .facts { grid-template-columns: 1fr 1fr; }
+    .facts div:nth-child(3) { border-left: 0; padding-left: 0; }
+    .facts div:nth-child(n+3) { border-top: 1px solid var(--rule); }
+    .stages li { grid-template-columns: 1.6rem 1fr; }
+    .stages p { grid-column: 2; margin-top: 4px; }
+    .shots { grid-template-columns: 1fr; }
+    .team { grid-template-columns: 1fr; }
+    .team div + div { border-left: 0; padding-left: 0; border-top: 1px solid var(--rule); margin-top: 18px; }
+    .rows { grid-template-columns: 1fr; gap: 2px 0; }
+    .rows .name { text-align: left; margin-top: 10px; }
+    .axis { grid-column: 1; margin-top: 4px; }
+    .logline { flex-wrap: wrap; white-space: normal; row-gap: 10px; min-height: 0; }
+    .after-log { line-height: 1.5; padding: 14px 0; }
+  }
+</style>
+</head>
+<body>
+
+<header class="printout">
+  <div class="wrap">
+    <h1>Log Analytics System for a Web Server</h1>
+    <p class="lede">A Hadoop HDFS and Apache Spark pipeline that reads raw web-server access logs and turns them into traffic reports, unusual-traffic alerts, bot detection and web-attack detection.</p>
+    <p class="logline" aria-label="One raw line from the NASA access log, with its fields named">
+      <span class="field"><b>199.72.81.55</b><small>host</small></span>
+      <span class="field plain"><b>- -</b><small>&nbsp;</small></span>
+      <span class="field"><b>[01/Jul/1995:00:00:01 -0400]</b><small>timestamp</small></span>
+      <span class="field"><b>"GET /history/apollo/ HTTP/1.0"</b><small>request</small></span>
+      <span class="field"><b>200</b><small>status</small></span>
+      <span class="field"><b>6245</b><small>bytes</small></span>
+    </p>
+    <p class="after-log">The first of 3,461,613 lines. The pipeline parses each one into 11 typed columns.</p>
+  </div>
+</header>
+
+<main>
+  <section>
+    <div class="wrap">
+      <h2>What it does</h2>
+      <div class="measure">
+        <p>The system runs on a small Hadoop and Spark cluster in Docker and is demonstrated on the public NASA Kennedy Space Center web logs from July and August 1995. Raw text goes into HDFS, Spark cleans it into Parquet, Spark SQL produces the reports, and Spark MLlib finds automated clients and flags attack-like requests. Every chart in the frontend is a live Spark SQL query shown through Apache Superset.</p>
+      </div>
+      <dl class="facts">
+        <div><dt>Requests analysed</dt><dd>3,461,612</dd></div>
+        <div><dt>Raw log size</dt><dd>356 MB</dd></div>
+        <div><dt>Spark SQL reports</dt><dd>11</dd></div>
+        <div><dt>Dashboards and charts</dt><dd>6 and 56</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>The pipeline, in order</h2>
+      <ol class="stages">
+        <li><h3>Store <span>Hadoop HDFS</span></h3><p>One NameNode and two DataNodes in Docker with replication 2, so every block of the raw logs is stored twice.</p></li>
+        <li><h3>Clean <span>Apache Spark (PySpark)</span></h3><p>Parses 3,461,613 lines into 3,461,612 typed rows with one reject, written as Parquet in 58 date folders (41.5 MB).</p></li>
+        <li><h3>Analyse <span>Spark SQL</span></h3><p>Eleven reports on traffic, errors and content. A Z-score check finds 12 unusual hours, all on 13 July 1995, the day of the STS-70 shuttle launch.</p></li>
+        <li><h3>Detect bots <span>Spark MLlib, unsupervised</span></h3><p>A Gaussian Mixture Model on 9 behaviour features per host flags 1,829 of 38,104 hosts as automated (4.8% of hosts, 6.4% of requests).</p></li>
+        <li><h3>Detect attacks <span>Spark MLlib, supervised</span></h3><p>A Factorization Machine classifies requests as normal or attack, compared against 7 other models on 261,076 labelled test requests.</p></li>
+        <li><h3>Visualise <span>Apache Superset, LogLens app</span></h3><p>Superset reads the HDFS tables through the Spark Thrift Server. LogLens embeds those dashboards and adds a tester that runs the saved model on any URL you type.</p></li>
+      </ol>
+      <figure>
+        <img src="system_architecture.png" alt="System architecture: raw logs into HDFS, Spark ETL to Parquet, Spark SQL reports and Spark MLlib models, served through the Spark Thrift Server to Apache Superset and the LogLens app">
+        <figcaption>System architecture of the core pipeline. Bot and attack detection run on the same cluster with Spark MLlib.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Attack detection results</h2>
+      <div class="measure">
+        <p>Eight Spark MLlib models were trained on the same features and scored on the same test set. Three of them are close at the top.</p>
+      </div>
+      <div class="chart">
+        <p class="chart-title">F1 score by model</p>
+        <p class="chart-note">Test set of 261,076 labelled requests. Higher is better; the scale runs from 0 to 1.</p>
+        <div class="rows" role="img" aria-label="Bar chart of F1 score for eight models. Linear SVM 0.9686, Factorization Machine 0.9669, Logistic Regression 0.9649, Decision Tree 0.9437, Gradient Boosted Trees 0.8840, Naive Bayes 0.8553, Multilayer Perceptron 0.8480, Random Forest 0.8158.">
+          <div class="name">Linear SVM</div><div class="track" title="Linear SVM: F1 0.9686, precision 0.9494, recall 0.9885"><div class="bar" style="width:83.3%"></div><span class="val" style="left:83.3%">0.9686</span></div>
+          <div class="name">Factorization Machine <em>(deployed)</em></div><div class="track" title="Factorization Machine: F1 0.9669, precision 0.9498, recall 0.9846"><div class="bar" style="width:83.15%"></div><span class="val" style="left:83.15%">0.9669</span></div>
+          <div class="name">Logistic Regression</div><div class="track" title="Logistic Regression: F1 0.9649, precision 0.9453, recall 0.9854"><div class="bar" style="width:82.98%"></div><span class="val" style="left:82.98%">0.9649</span></div>
+          <div class="name">Decision Tree</div><div class="track" title="Decision Tree: F1 0.9437, precision 0.9292, recall 0.9586"><div class="bar" style="width:81.16%"></div><span class="val" style="left:81.16%">0.9437</span></div>
+          <div class="name">Gradient Boosted Trees</div><div class="track" title="Gradient Boosted Trees: F1 0.8840, precision 0.8185, recall 0.9609"><div class="bar" style="width:76.02%"></div><span class="val" style="left:76.02%">0.8840</span></div>
+          <div class="name">Naive Bayes</div><div class="track" title="Naive Bayes: F1 0.8553, precision 0.9146, recall 0.8033"><div class="bar" style="width:73.56%"></div><span class="val" style="left:73.56%">0.8553</span></div>
+          <div class="name">Multilayer Perceptron</div><div class="track" title="Multilayer Perceptron: F1 0.8480, precision 0.7738, recall 0.9379"><div class="bar" style="width:72.93%"></div><span class="val" style="left:72.93%">0.8480</span></div>
+          <div class="name">Random Forest</div><div class="track" title="Random Forest: F1 0.8158, precision 0.9571, recall 0.7109"><div class="bar" style="width:70.16%"></div><span class="val" style="left:70.16%">0.8158</span></div>
+          <div class="axis" aria-hidden="true"><span>0</span><span>0.25</span><span>0.5</span><span>0.75</span><span>1</span></div>
+        </div>
+        <details>
+          <summary>Show the numbers as a table</summary>
+          <table>
+            <thead><tr><th>Model</th><th>Precision</th><th>Recall</th><th>F1</th></tr></thead>
+            <tbody>
+              <tr><td>Linear SVM</td><td>0.9494</td><td>0.9885</td><td>0.9686</td></tr>
+              <tr><td>Factorization Machine (deployed)</td><td>0.9498</td><td>0.9846</td><td>0.9669</td></tr>
+              <tr><td>Logistic Regression</td><td>0.9453</td><td>0.9854</td><td>0.9649</td></tr>
+              <tr><td>Decision Tree</td><td>0.9292</td><td>0.9586</td><td>0.9437</td></tr>
+              <tr><td>Gradient Boosted Trees</td><td>0.8185</td><td>0.9609</td><td>0.8840</td></tr>
+              <tr><td>Naive Bayes</td><td>0.9146</td><td>0.8033</td><td>0.8553</td></tr>
+              <tr><td>Multilayer Perceptron</td><td>0.7738</td><td>0.9379</td><td>0.8480</td></tr>
+              <tr><td>Random Forest</td><td>0.9571</td><td>0.7109</td><td>0.8158</td></tr>
+            </tbody>
+          </table>
+        </details>
+      </div>
+      <div class="measure" style="margin-top:28px">
+        <p><strong>Why the Factorization Machine is the deployed model.</strong> Inside one dataset the Linear SVM scores slightly higher. Trained on one attack dataset and tested on a different one, the Factorization Machine keeps F1 0.968 ± 0.008, against 0.897 for Logistic Regression and 0.848 for Linear SVM, with 6 to 14 times fewer false alarms. A model that holds up on unseen data is the one worth deploying.</p>
+        <p class="soft">On the NASA logs themselves the model flags 120 of 31,026 distinct URLs. Checked by hand, none is a real attack, which is the expected result for 1995 traffic and a useful measure of the false-alarm rate.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>What it looks like running</h2>
+      <div class="shots">
+        <figure class="wide">
+          <a href="app/home.jpg"><img src="app/home.jpg" alt="LogLens home page with live totals and embedded Superset charts"></a>
+          <figcaption>LogLens home page. The numbers are Spark queries on HDFS; the charts are embedded Superset dashboards.</figcaption>
+        </figure>
+        <figure>
+          <a href="dashboards/1_traffic.jpg"><img src="dashboards/1_traffic.jpg" alt="Superset traffic overview dashboard"></a>
+          <figcaption>Traffic overview dashboard.</figcaption>
+        </figure>
+        <figure>
+          <a href="dashboards/3_anomalies.jpg"><img src="dashboards/3_anomalies.jpg" alt="Superset anomalies dashboard showing the unusual hours on 13 July 1995"></a>
+          <figcaption>Unusual-traffic dashboard.</figcaption>
+        </figure>
+        <figure>
+          <a href="dashboards/4_bots.jpg"><img src="dashboards/4_bots.jpg" alt="Superset bot detection dashboard"></a>
+          <figcaption>Bot detection dashboard.</figcaption>
+        </figure>
+        <figure>
+          <a href="app/check.jpg"><img src="app/check.jpg" alt="LogLens Check a request page scoring a URL with the saved model"></a>
+          <figcaption>Check a request: the saved model scores any URL.</figcaption>
+        </figure>
+      </div>
+      <p class="soft measure" style="margin-top:24px">These are screenshots; select one to see it in full. The system itself is a multi-container cluster that runs locally in Docker, so this page is a summary and not a live instance.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Team</h2>
+      <p class="measure">A Big Data Essentials course project at SRM Institute of Science and Technology, guided by Dr. Senthil Kumar K. Bot detection and attack detection were built by the team together.</p>
+      <div class="team">
+        <div><h3>Kriti Singh</h3><p>Storage: the Hadoop HDFS cluster in Docker, its configuration and replication.</p></div>
+        <div><h3>Kushal Mohan</h3><p>Cleaning: the Spark ETL job that parses raw logs into Parquet.</p></div>
+        <div><h3>Gargi Singh</h3><p>Analysis and visualisation: Spark SQL reports, anomaly detection and the Superset dashboards.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Code and documents</h2>
+      <ul class="links measure">
+        <li><a href="https://github.com/kushal040511/Web-server-log-analytics-system">Source code on GitHub</a>, with instructions to run the whole cluster</li>
+        <li><a href="https://github.com/kushal040511/Web-server-log-analytics-system/blob/main/ML.md">Machine-learning notes</a>: data preparation, tuning, stability and cross-dataset tests</li>
+        <li><a href="https://colab.research.google.com/github/kushal040511/Web-server-log-analytics-system/blob/main/notebooks/LogAnalytics_Colab.ipynb">Colab notebook</a> that runs the pipeline without Docker</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">Log data: NASA Kennedy Space Center HTTP server logs, July and August 1995 (public dataset).</div>
+</footer>
+
+</body>
+</html>
